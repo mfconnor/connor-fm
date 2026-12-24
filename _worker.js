@@ -289,6 +289,10 @@ async function handleApi(request, env, url) {
       DELETE: requireAdmin(request, env, () => deleteById(url, id => db(env).deleteQuestion(id)))
     },
 
+    "/api/admin/gift": {
+      DELETE: requireAdmin(request, env, () => destroyGift(env))
+    },
+
     "/api/admin/stats": {
       GET: requireAdmin(request, env, () => getStats(env, url))
     },
@@ -770,6 +774,39 @@ async function getGift(request, env, url) {
     preview: isAdmin && !(await giftIsOpen(env, gift)),
     ...content
   });
+}
+
+
+// Self-destruct: removes the gift page for good — the secret link,
+// every text and every photo uploaded in the gift tab.
+async function destroyGift(env) {
+  const gift = (await readKey(env, "gift")) || {};
+
+  // Photos uploaded in the gift tab, plus any /media/ file the page still uses.
+  const used = new Set(
+    [gift.heroImage, ...(gift.photos || []).map(photo => photo.image)]
+      .filter(link => typeof link === "string" && link.startsWith("/media/"))
+      .map(link => link.slice("/media/".length))
+  );
+
+  let cursor;
+
+  do {
+    const page = await env.CONNOR_DATA.list({ prefix: "media:", cursor });
+
+    page.keys.forEach(key => {
+      if (key.metadata?.scope === "gift") {
+        used.add(key.name.slice("media:".length));
+      }
+    });
+
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+
+  await Promise.all([...used].map(id => env.CONNOR_DATA.delete(`media:${id}`)));
+  await env.CONNOR_DATA.delete("content:gift");
+
+  return json({ success: true, deletedFiles: used.size });
 }
 
 
