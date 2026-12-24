@@ -930,6 +930,24 @@
     }
 
 
+    /* SELF-DESTRUCT */
+
+    .destroy-button {
+      border-color: var(--error);
+      padding: 12px 20px;
+    }
+
+    .destroy-button:hover {
+      background: var(--error);
+      color: var(--background);
+    }
+
+    .destroy-hint {
+      max-width: 560px;
+      margin: 0 0 16px;
+    }
+
+
     /* SAVE BAR */
 
     .save-bar {
@@ -1592,6 +1610,11 @@ const TABS = [
         fields: [
           { path: "gift.footer", label: "last line", type: "long", def: "frohe weihnachten, kimi. wir haben dich lieb." }
         ]
+      },
+      {
+        title: "self-destruct",
+        description: "When it's over: remove the gift page from the internet for good.",
+        special: "destroyGift"
       }
     ]
   },
@@ -1948,6 +1971,9 @@ function renderGroup(group) {
 
   } else if (group.special === "stats") {
     section.append(renderStats());
+
+  } else if (group.special === "destroyGift") {
+    section.append(renderDestroyGift());
 
   } else {
     section.append(renderFields(group.fields, content));
@@ -3240,6 +3266,68 @@ function formatDay(day) {
 function formatSeconds(seconds) {
 
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+}
+
+
+// ==========================================
+// GIFT SELF-DESTRUCT
+// ==========================================
+
+function renderDestroyGift() {
+
+  const field = el("div", { class: "field" });
+  const row = el("div", { class: "inline-action" });
+  const button = el("button", { type: "button", class: "danger destroy-button" }, "self-destruct");
+  const status = el("span", { class: "status" });
+
+  row.append(button, status);
+
+  field.append(
+    el("div", { class: "hint destroy-hint" },
+      "Deletes the secret link, all texts and every photo uploaded in this tab. " +
+      "The QR code then only leads to \"not found\". This cannot be undone. " +
+      "The YouTube video is not deleted — remove it on YouTube yourself."
+    ),
+    row
+  );
+
+  button.addEventListener("click", async () => {
+    const answer = prompt('This deletes the gift page for good.\n\nType "delete" to confirm:');
+
+    if ((answer || "").trim().toLowerCase() !== "delete") {
+      status.textContent = "cancelled — nothing was deleted.";
+      status.className = "status";
+      return;
+    }
+
+    button.disabled = true;
+    status.textContent = "deleting…";
+    status.className = "status";
+
+    try {
+      const result = await api("/api/admin/gift", { method: "DELETE" });
+
+      content.gift = {};
+      dirtyTabs.delete("gift");
+      applyDefaults();
+      renderPanel();
+      updateTabStates();
+      setStatus(
+        `gift page deleted — ${result.deletedFiles} photo${result.deletedFiles === 1 ? "" : "s"} removed. the link now leads nowhere.`,
+        "success"
+      );
+
+    } catch (error) {
+      status.textContent = error.message;
+      status.className = "status error";
+      button.disabled = false;
+    }
+  });
+
+  const wrapper = el("div", { class: "fields" });
+  wrapper.append(field);
+
+  return wrapper;
 }
 
 
